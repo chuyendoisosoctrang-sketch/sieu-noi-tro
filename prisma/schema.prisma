@@ -18,6 +18,23 @@ enum VerificationStatus {
   REJECTED
 }
 
+enum ServiceCategory {
+  COOKING_DINING
+  CLEANING_MAINTENANCE
+  FAMILY_CARE
+}
+
+enum PackageType {
+  HOURLY
+  HALF_DAY
+  FULL_DAY
+}
+
+enum CareLocation {
+  HOME
+  HOSPITAL
+}
+
 enum BookingStatus {
   PENDING
   ACCEPTED
@@ -34,50 +51,68 @@ enum PaymentStatus {
 }
 
 model User {
-  id             String          @id @default(uuid())
-  firebase_uid   String          @unique
-  name           String
-  phone          String          @unique
-  email          String?         @unique
-  role           Role            @default(CLIENT)
-  rating         Decimal         @default(5.0) @db.Decimal(3, 2)
-  created_at     DateTime        @default(now())
+  id           String   @id @default(uuid())
+  firebase_uid String   @unique
+  name         String
+  phone        String   @unique
+  email        String?  @unique
+  role         Role     @default(CLIENT)
+  rating       Decimal  @default(5.0) @db.Decimal(3, 2)
+  created_at   DateTime @default(now())
+
+  referral_code String? @unique
+  referred_by   String?
 
   helper_profile HelperProfile?
 
   client_bookings Booking[] @relation("ClientBookings")
   helper_bookings Booking[] @relation("HelperBookings")
 
-  reviews         Review[]
+  client_favorites FavoriteHelper[] @relation("ClientFavorites")
+  helper_favorites FavoriteHelper[] @relation("HelperFavorites")
+
+  reviews Review[]
 }
 
 model HelperProfile {
-  id                  String             @id @default(uuid())
-  user_id             String             @unique
-  user                User               @relation(fields: [user_id], references: [id])
-  verification_status VerificationStatus @default(PENDING)
+  id                  String                                 @id @default(uuid())
+  user_id             String                                 @unique
+  user                User                                   @relation(fields: [user_id], references: [id])
+  verification_status VerificationStatus                     @default(PENDING)
   services_offered    String[]
   bio                 String?
   current_location    Unsupported("geography(Point, 4326)")?
-  balance             Decimal            @default(0.0) @db.Decimal(10, 2)
+  balance             Decimal                                @default(0.0) @db.Decimal(10, 2)
+  is_online           Boolean                                @default(false)
 }
 
 model Booking {
-  id              String        @id @default(uuid())
-  client_id       String
-  client          User          @relation("ClientBookings", fields: [client_id], references: [id])
-  helper_id       String?
-  helper          User?         @relation("HelperBookings", fields: [helper_id], references: [id])
-  service_type    String
-  address         String
-  location        Unsupported("geography(Point, 4326)")?
-  scheduled_time  DateTime
-  duration        Int
-  status          BookingStatus @default(PENDING)
-  total_price     Decimal       @db.Decimal(10, 2)
-  payment_status  PaymentStatus @default(UNPAID)
+  id               String                                 @id @default(uuid())
+  client_id        String
+  client           User                                   @relation("ClientBookings", fields: [client_id], references: [id])
+  helper_id        String?
+  helper           User?                                  @relation("HelperBookings", fields: [helper_id], references: [id])
+  service_category ServiceCategory
+  sub_services     String[]
+  package_type     PackageType                            @default(HOURLY)
+  address          String
+  location         Unsupported("geography(Point, 4326)")?
+  scheduled_time   DateTime
+  duration         Int
+  status           BookingStatus                          @default(PENDING)
+  total_price      Decimal                                @db.Decimal(10, 2)
+  payment_status   PaymentStatus                          @default(UNPAID)
 
-  review          Review?
+  grocery_budget      Decimal? @db.Decimal(10, 2)
+  grocery_actual      Decimal? @db.Decimal(10, 2)
+  grocery_receipt_url String?
+  chat_channel_id     String?
+
+  care_location CareLocation?
+  hospital_name String?
+  room_number   String?
+
+  review Review?
 }
 
 model Review {
@@ -89,4 +124,14 @@ model Review {
   rating      Int
   comment     String?
   created_at  DateTime @default(now())
+}
+
+model FavoriteHelper {
+  client_id  String
+  client     User     @relation("ClientFavorites", fields: [client_id], references: [id])
+  helper_id  String
+  helper     User     @relation("HelperFavorites", fields: [helper_id], references: [id])
+  created_at DateTime @default(now())
+
+  @@id([client_id, helper_id])
 }

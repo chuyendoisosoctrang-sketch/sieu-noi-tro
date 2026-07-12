@@ -56,8 +56,32 @@ export default function LoginScreen() {
       const result = await window.confirmationResult.confirm(otp);
       const user = result.user;
       console.log("Logged in successfully:", user);
+      
+      // Get Firebase ID token
+      const firebaseToken = await user.getIdToken();
+      
+      // Exchange for Supabase JWT
+      const urlParams = new URLSearchParams(window.location.search);
+      const isHelper = urlParams.get('role') === 'helper';
+      const role = isHelper ? 'helper' : 'user';
+
+      const response = await fetch('/api/auth/supabase-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ firebaseToken, role })
+      });
+      
+      if (!response.ok) {
+        throw new Error('Failed to exchange token with Supabase');
+      }
+      
+      const { supabaseToken } = await response.json();
+      
+      // Store in localStorage for the custom Supabase client to use
+      localStorage.setItem('supabase_custom_token', supabaseToken);
+      
       // In a real app, you would redirect or update app state here
-      alert(`Đăng nhập thành công! UID: ${user.uid}`);
+      alert(`Đăng nhập thành công!`);
     } catch (err: any) {
       console.error(err);
       setError("Mã OTP không hợp lệ hoặc đã hết hạn.");
