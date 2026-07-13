@@ -1,0 +1,17 @@
+{
+  "+84939698893": {
+    "uid": "7d1017cc-12d9-459f-8d86-055197aa0b46",
+    "password": "Happy2020!",
+    "name": "Phạm Lâm Hào",
+    "isApproved": true,
+    "createdAt": "2026-07-12T11:02:47.035Z"
+  },
+  "+8499698893": {
+    "uid": "d66e4641-83a5-462e-8716-1632402c6f17",
+    "password": "Happy2020!",
+    "idNumber": "",
+    "name": "Phạm Lâm Hào",
+    "isApproved": true,
+    "createdAt": "2026-07-12T11:50:53.215Z"
+  }
+}

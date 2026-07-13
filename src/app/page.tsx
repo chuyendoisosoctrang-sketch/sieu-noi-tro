@@ -91,6 +91,22 @@ const MOCK_HELPERS = [
     isOnline: false,
   },
 ];
+
+export const formatVietnameseDateTime = (dateString: string) => {
+  if (!dateString) return "";
+  const d = new Date(dateString);
+  if (isNaN(d.getTime())) return dateString;
+  const day = d.getDate().toString().padStart(2, '0');
+  const month = (d.getMonth() + 1).toString().padStart(2, '0');
+  const year = d.getFullYear();
+  let hour = d.getHours();
+  const minute = d.getMinutes().toString().padStart(2, '0');
+  const period = hour >= 12 ? 'Chiều' : 'Sáng';
+  if (hour > 12) hour -= 12;
+  if (hour === 0) hour = 12;
+  return `${day}/${month}/${year} ${hour}:${minute} ${period}`;
+};
+
 export type Booking = {
   startTime?: number;
   endTime?: number;
@@ -125,6 +141,18 @@ type RewardStats = {
   charity: number;
   jobs: number;
 };
+const getGreeting = (name?: string, gender?: string) => {
+  const hour = new Date().getHours();
+  let timeOfDay = "Chào buổi tối";
+  if (hour >= 5 && hour < 11) timeOfDay = "Chào buổi sáng";
+  else if (hour >= 11 && hour < 14) timeOfDay = "Chào buổi trưa";
+  else if (hour >= 14 && hour < 18) timeOfDay = "Chào buổi chiều";
+  
+  const title = gender === 'NAM' ? 'anh' : gender === 'NỮ' ? 'chị' : 'bạn';
+  const shortName = name ? name.split(' ').pop() : '';
+  return `${timeOfDay} ${title} ${shortName}!`.replace(' !', '!');
+}
+
 export default function BookingWizard() {
   const router = useRouter();
   const [bookings, setBookings] = useSharedState<Booking[]>(
@@ -141,14 +169,11 @@ export default function BookingWizard() {
         await setSupabaseToken(token);
         const { data: { user } } = await supabase.auth.getUser();
         if (user) {
-          setCurrentUser(user);
-          const { data: existing } = await supabase.from('users').select('id').eq('id', user.id).single();
-          if (!existing) {
-             await supabase.from('users').insert({
-               id: user.id,
-               name: user.phone || 'Khách hàng',
-               phone: user.phone || ''
-             });
+          const { data: existing } = await supabase.from('users').select('*').eq('id', user.id).single();
+          if (existing) {
+            setCurrentUser({ ...user, ...existing });
+          } else {
+            setCurrentUser(user);
           }
         } else {
           router.push('/login');
@@ -195,10 +220,14 @@ export default function BookingWizard() {
   const [selectedPackage, setSelectedPackage] = useState(PACKAGES[0]);
   const [scheduledTime, setScheduledTime] = useState("");
   const [locationAddress, setLocationAddress] = useState("");
-  const [selectedHelper, setSelectedHelper] = useState<any>(null);
+  const [availableHelpers, setAvailableHelpers] = useState<any[]>(MOCK_HELPERS);
+  const [suggestedHelpers, setSuggestedHelpers] = useState<any[]>([]);
+  const [selectedHelper, setSelectedHelper] = useState<any | null>(null);
   const [activeTab, setActiveTab] = useState("HOME");
   const [selectedPromo, setSelectedPromo] = useState<any>(null);
   const [showQrModal, setShowQrModal] = useState(false);
+  const [showCompanyModal, setShowCompanyModal] = useState(false);
+  const [showReferralModal, setShowReferralModal] = useState(false);
   const [contactAction, setContactAction] = useState<string | null>(null);
   const [showFeatureModal, setShowFeatureModal] = useState<string | null>(null);
   // Chat states
@@ -268,9 +297,105 @@ export default function BookingWizard() {
   const handleBack = () => {
     if (step > 1) setStep(step - 1);
   };
-  const handleProceedToStep3 = () => {
+  const handleProceedToStep3 = async () => {
     setStep(3);
     setIsScanning(true);
+    setSuggestedHelpers([]);
+    
+    if (scheduledTime) {
+      const dateOnly = scheduledTime.split('T')[0];
+      const timeOnly = scheduledTime.split('T')[1];
+      const hour = parseInt(timeOnly.split(':')[0], 10);
+      let targetShift = "9h-11h";
+      if (hour >= 7 && hour < 9) targetShift = "7h-9h";
+      else if (hour >= 9 && hour < 11) targetShift = "9h-11h";
+      else if (hour >= 11 && hour < 13) targetShift = "11h-13h";
+      else if (hour >= 13 && hour < 15) targetShift = "13h-15h";
+      else if (hour >= 15 && hour < 17) targetShift = "15h-17h";
+      else if (hour >= 17 && hour < 19) targetShift = "17h-19h";
+      else if (hour >= 19 && hour <= 21) targetShift = "19h-21h";
+      
+      try {
+        const res = await fetch('/api/helpers/schedule?date=' + dateOnly);
+        if (res.ok) {
+          const data = await res.json();
+          const busyHelpers = data.availableHelpers || {}; // In the new logic, shifts array stores busy shifts
+          
+          const { data: allHelpers } = await supabase.from('helpers').select('*').eq('is_online', true);
+          const { data: allBookings } = await supabase.from('bookings').select('*');
+          
+          if (allHelpers) {
+            const filtered = allHelpers.filter(h => {
+              const isBusy = busyHelpers[h.id] && busyHelpers[h.id].includes(targetShift);
+              if (isBusy) return false;
+              
+              const hasBooking = allBookings?.some(b => {
+                 if (['CANCELED', 'COMPLETED', 'PAID'].includes(b.status)) return false;
+                 // Assuming helper_id is how bookings link to helper (actually it's inside helper json but let's check b.helper_id)
+                 // Note: bookings structure has helper column which is JSON. Let's use b.helper?.id
+                 if (b.helper?.id !== h.id && b.helper_id !== h.id) return false;
+                 
+                 const bDateObj = new Date(b.scheduled_time || b.created_at);
+                 const bDateOnly = bDateObj.toISOString().split('T')[0];
+                 if (bDateOnly !== dateOnly) return false;
+                 
+                 const bHour = bDateObj.getHours();
+                 let bShift = "9h-11h";
+                 if (bHour >= 7 && bHour < 9) bShift = "7h-9h";
+                 else if (bHour >= 9 && bHour < 11) bShift = "9h-11h";
+                 else if (bHour >= 11 && bHour < 13) bShift = "11h-13h";
+                 else if (bHour >= 13 && bHour < 15) bShift = "13h-15h";
+                 else if (bHour >= 15 && bHour < 17) bShift = "15h-17h";
+                 else if (bHour >= 17 && bHour < 19) bShift = "17h-19h";
+                 else if (bHour >= 19 && bHour <= 21) bShift = "19h-21h";
+                 
+                 return bShift === targetShift;
+              });
+              
+              return !hasBooking;
+            });
+            
+            setDbHelpers(filtered);
+            
+            if (filtered.length === 0) {
+              const timeSlots = ["7h-9h", "9h-11h", "11h-13h", "13h-15h", "15h-17h", "17h-19h", "19h-21h"];
+              const suggested = allHelpers.slice(0, 3).map(h => {
+                  const hBusy = busyHelpers[h.id] || [];
+                  const hBookings = allBookings?.filter(b => 
+                    (b.helper?.id === h.id || b.helper_id === h.id) && 
+                    new Date(b.scheduled_time || b.created_at).toISOString().split('T')[0] === dateOnly && 
+                    !['CANCELED', 'COMPLETED', 'PAID'].includes(b.status)
+                  ) || [];
+                  
+                  const availableShifts = timeSlots.filter(slot => {
+                      if (hBusy.includes(slot)) return false;
+                      const hasBooking = hBookings.some(b => {
+                         const bHour = new Date(b.scheduled_time || b.created_at).getHours();
+                         let bShift = "9h-11h";
+                         if (bHour >= 7 && bHour < 9) bShift = "7h-9h";
+                         else if (bHour >= 9 && bHour < 11) bShift = "9h-11h";
+                         else if (bHour >= 11 && bHour < 13) bShift = "11h-13h";
+                         else if (bHour >= 13 && bHour < 15) bShift = "13h-15h";
+                         else if (bHour >= 15 && bHour < 17) bShift = "15h-17h";
+                         else if (bHour >= 17 && bHour < 19) bShift = "17h-19h";
+                         else if (bHour >= 19 && bHour <= 21) bShift = "19h-21h";
+                         return bShift === slot;
+                      });
+                      return !hasBooking;
+                  });
+                  
+                  return { ...h, availableShifts };
+              }).filter(h => h.availableShifts.length > 0);
+              
+              setSuggestedHelpers(suggested);
+            }
+          }
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    }
+    
     setTimeout(() => setIsScanning(false), 2500); // Simulate scanning delay
   };
   const resetFlow = () => {
@@ -320,11 +445,11 @@ export default function BookingWizard() {
               <div className="flex justify-between items-center mb-1">
                 <div
                   className="flex items-center gap-3 cursor-pointer group"
-                  onClick={() => setActiveTab("PROFILE")}
+                  onClick={() => setShowCompanyModal(true)}
                 >
                   <div className="w-16 h-16 bg-white shadow-lg border-2 border-white/40 rounded-full flex items-center justify-center group-hover:scale-105 transition overflow-hidden p-0">
                     <img
-                      src="/snt-logo.jpg"
+                      src="/snt-logo.png"
                       alt="Logo"
                       className="w-full h-full object-cover scale-[1.02]"
                     />
@@ -334,13 +459,13 @@ export default function BookingWizard() {
                       Siêu Nội Trợ
                     </p>
                     <p className="font-black text-lg text-white leading-none tracking-tight group-hover:text-green-100 transition">
-                      xin chào bạn!
+                      {currentUser ? getGreeting(currentUser.name, currentUser.user_metadata?.gender) : "xin chào bạn!"}
                     </p>
                   </div>
                 </div>
                 <div
                   className="bg-white/10 backdrop-blur-md p-2 rounded-xl cursor-pointer hover:bg-white/20 transition shadow-lg border border-white/20"
-                  onClick={() => setShowQrModal(true)}
+                  onClick={() => setShowReferralModal(true)}
                 >
                   <svg
                     className="w-5 h-5 text-white"
@@ -546,7 +671,7 @@ export default function BookingWizard() {
                           <div className="w-10 h-10 bg-white rounded-full flex items-center justify-center text-xl shadow-sm">
                             {b.helper.avatar}
                           </div>
-                          <div>
+                          <div className="flex-1">
                             <p className="text-sm font-bold text-gray-800">
                               {b.helper.name}
                             </p>
@@ -556,6 +681,14 @@ export default function BookingWizard() {
                                 : "Đối tác phụ trách"}
                             </p>
                           </div>
+                          {(b.status === "SCHEDULED" || b.status === "IN_PROGRESS") && (
+                            <button
+                              onClick={() => router.push('/call/' + b.id)}
+                              className="bg-green-100 hover:bg-green-200 text-green-700 p-2.5 rounded-full transition shadow-sm border border-green-200"
+                            >
+                              <PhoneIcon className="w-5 h-5" />
+                            </button>
+                          )}
                         </div>
                         {b.status === "SCHEDULED" && (
                           <div className="flex gap-2">
@@ -747,10 +880,7 @@ export default function BookingWizard() {
                     <div className="bg-green-200/50 text-green-800 text-xs font-black px-3 py-1 -ml-4 -mt-4 rounded-br-2xl tracking-widest">
                       GREEN RACE
                     </div>
-                    <button className="bg-white/80 backdrop-blur-sm text-green-700 text-[10px] font-bold px-3 py-1.5 rounded-full shadow-sm flex items-center gap-1 border border-white">
-                      Xem tiến trình{" "}
-                      <ChevronLeftIcon className="w-3 h-3 rotate-180" />
-                    </button>
+
                   </div>
                   <div className="flex justify-between items-center relative z-10">
                     <div className="flex flex-col items-center gap-2">
@@ -790,7 +920,7 @@ export default function BookingWizard() {
                       </p>
                     </div>
                   </div>
-                  <p className="text-[10px] text-green-800 font-medium text-center mt-4 px-1 relative z-10 leading-relaxed bg-green-100/50 rounded-xl p-2">
+                  <p className="text-sm text-green-800 font-bold text-center mt-4 px-1 relative z-10 leading-relaxed bg-green-100/50 rounded-xl p-3">
                     Cám ơn bạn, mỗi lượt sử dụng dịch vụ là bạn đã tạo việc làm
                     cho người giúp việc và đóng góp học bổng cho trẻ em nghèo
                     hiếu học
@@ -820,18 +950,7 @@ export default function BookingWizard() {
                 </div>
                 {/* Main Menu List */}
                 <div className="mt-4 mb-6 flex-1 flex flex-col gap-3">
-                  <div
-                    onClick={() => setShowFeatureModal("Thanh toán")}
-                    className="bg-white/80 backdrop-blur-xl rounded-2xl p-4 shadow-sm border border-white/60 flex items-center gap-4 cursor-pointer hover:-translate-y-0.5 hover:shadow-md transition"
-                  >
-                    <div className="w-12 h-12 bg-gradient-to-br from-green-50 to-emerald-100 rounded-xl flex items-center justify-center text-2xl drop-shadow-sm border border-white">
-                      💳
-                    </div>
-                    <span className="font-bold text-gray-800 text-sm flex-1">
-                      Thanh toán
-                    </span>
-                    <ChevronLeftIcon className="w-5 h-5 text-gray-400 rotate-180" />
-                  </div>
+
                   <a
                     href="tel:0939149966"
                     className="bg-white/80 backdrop-blur-xl rounded-2xl p-4 shadow-sm border border-white/60 flex items-center gap-4 cursor-pointer hover:-translate-y-0.5 hover:shadow-md transition"
@@ -858,7 +977,7 @@ export default function BookingWizard() {
                     <ChevronLeftIcon className="w-5 h-5 text-gray-400 rotate-180" />
                   </div>
                   <div
-                    onClick={() => setShowFeatureModal("Giới thiệu bạn bè")}
+                    onClick={() => setShowReferralModal(true)}
                     className="bg-white/80 backdrop-blur-xl rounded-2xl p-4 shadow-sm border border-white/60 flex items-center gap-4 cursor-pointer hover:-translate-y-0.5 hover:shadow-md transition"
                   >
                     <div className="w-12 h-12 bg-gradient-to-br from-purple-50 to-pink-100 rounded-xl flex items-center justify-center text-2xl drop-shadow-sm border border-white">
@@ -1029,6 +1148,50 @@ export default function BookingWizard() {
                   </p>
                 </div>
                 <div className="flex-1 flex flex-col gap-3 min-h-0 overflow-y-auto hide-scrollbar pb-2">
+                  {dbHelpers.length === 0 && (
+                    <div className="flex flex-col items-center justify-center h-full p-4 text-center">
+                      <span className="text-4xl mb-3">{suggestedHelpers.length > 0 ? "🤔" : "😴"}</span>
+                      <h3 className="font-bold text-gray-800">Không tìm thấy Đối tác đúng giờ</h3>
+                      <p className="text-xs text-gray-500 mt-1 mb-4">
+                        {suggestedHelpers.length > 0 
+                          ? "Tuy nhiên, chúng tôi tìm thấy một số đối tác rảnh vào thời gian khác trong ngày hôm nay ở gần bạn:" 
+                          : "Hiện không có đối tác nào rảnh trong khu vực của bạn. Vui lòng chọn ngày giờ khác!"}
+                      </p>
+                      
+                      {suggestedHelpers.length > 0 ? (
+                        <div className="w-full flex flex-col gap-3">
+                          {suggestedHelpers.map(helper => (
+                            <div key={helper.id} className="bg-white/80 p-3 rounded-2xl border border-gray-200 text-left flex justify-between items-center shadow-sm">
+                              <div>
+                                <h4 className="font-bold text-sm text-gray-800">{helper.name}</h4>
+                                <div className="flex gap-1 mt-1">
+                                  {helper.availableShifts?.map((shift: string) => (
+                                    <span key={shift} className="bg-green-100 text-green-700 text-[9px] font-bold px-2 py-0.5 rounded-full">
+                                      Ca {shift}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                              <button
+                                onClick={() => {
+                                  // Auto-adjust time to match the shift (mock)
+                                  setDbHelpers([helper]);
+                                  setSuggestedHelpers([]);
+                                }}
+                                className="bg-gradient-to-r from-green-500 to-emerald-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold shadow-md hover:scale-105 transition"
+                              >
+                                Chọn & Đổi giờ
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <button onClick={() => setStep(2)} className="mt-2 bg-green-100 text-green-700 px-4 py-2 rounded-xl font-bold text-sm">
+                          Quay lại chọn giờ khác
+                        </button>
+                      )}
+                    </div>
+                  )}
                   {dbHelpers.map((helper) => (
                     <div
                       key={helper.id}
@@ -1116,7 +1279,7 @@ export default function BookingWizard() {
                       package_name: selectedPackage.name,
                       package_price: selectedPackage.price,
                       address: locationAddress,
-                      date: new Date().toLocaleDateString("vi-VN") + " - " + (scheduledTime || "Hôm nay"),
+                      date: scheduledTime ? formatVietnameseDateTime(scheduledTime) : "Hôm nay",
                       scheduled_time: new Date(scheduledTime || Date.now()).toISOString(),
                       duration: selectedPackage.duration,
                       status: "SCHEDULED"
@@ -1306,6 +1469,79 @@ export default function BookingWizard() {
             >
               Lưu mã & Sử dụng ngay
             </button>
+          </div>
+        </div>
+      )}
+      {/* Referral Modal */}
+      {showReferralModal && (
+        <div className="absolute inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in p-5">
+          <div className="bg-white w-full rounded-3xl p-8 shadow-2xl animate-in zoom-in-95 duration-300 flex flex-col items-center text-center relative">
+            <button
+              onClick={() => setShowReferralModal(false)}
+              className="absolute top-4 right-4 p-2 bg-gray-100 rounded-full hover:bg-gray-200 transition"
+            >
+              <XMarkIcon className="w-5 h-5 text-gray-600" />
+            </button>
+            <div className="bg-purple-100 p-4 rounded-3xl mb-4">
+              <UserGroupIcon className="w-16 h-16 text-purple-600" />
+            </div>
+            <h2 className="font-black text-2xl text-gray-800 mb-2">
+              Giới thiệu bạn bè
+            </h2>
+            <p className="text-gray-500 text-sm mb-6">
+              Mời bạn bè sử dụng ứng dụng Siêu Nội Trợ và nhận ngay quà tặng hấp dẫn!
+            </p>
+            
+            <div className="bg-gradient-to-r from-orange-100 to-amber-100 w-full p-4 rounded-2xl border border-orange-200 mb-6">
+              <p className="text-orange-800 font-bold mb-1">Mã giới thiệu của bạn</p>
+              <div className="bg-white py-2 px-4 rounded-xl border border-orange-300 font-black text-2xl tracking-widest text-gray-800">
+                {currentUser?.phone || "Đang tải..."}
+              </div>
+            </div>
+
+            <div className="text-sm text-left bg-gray-50 p-4 rounded-2xl border border-gray-100 w-full">
+              <p className="font-bold text-gray-800 mb-2">🎁 Thể lệ chương trình:</p>
+              <ul className="list-disc pl-5 space-y-2 text-gray-600">
+                <li>Người được giới thiệu cần nhập mã lúc đăng ký.</li>
+                <li>Sau khi người bạn <b>hoàn thành đơn hàng đầu tiên</b>, cả hai sẽ nhận được 1 <b>Voucher 30.000đ</b> vào Thẻ Quà Tặng.</li>
+                <li>Voucher không có giá trị quy đổi thành tiền mặt.</li>
+              </ul>
+            </div>
+            
+            <button 
+              onClick={() => {
+                navigator.clipboard.writeText(currentUser?.phone || "");
+                alert("Đã sao chép mã giới thiệu!");
+              }}
+              className="w-full mt-6 bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold py-4 rounded-2xl hover:shadow-lg transition-all active:scale-[0.98]"
+            >
+              Sao chép mã giới thiệu
+            </button>
+          </div>
+        </div>
+      )}
+      {/* Company Info Modal */}
+      {showCompanyModal && (
+        <div className="absolute inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in p-5">
+          <div className="bg-white w-full rounded-3xl p-8 shadow-2xl animate-in zoom-in-95 duration-300 flex flex-col items-center text-center relative">
+            <button
+              onClick={() => setShowCompanyModal(false)}
+              className="absolute top-4 right-4 p-2 bg-gray-100 rounded-full hover:bg-gray-200 transition"
+            >
+              <XMarkIcon className="w-5 h-5 text-gray-600" />
+            </button>
+            <img src="/snt-logo.png" alt="Logo" className="w-24 h-24 rounded-2xl mb-4 shadow-md object-cover" />
+            <h2 className="font-black text-xl text-blue-700 mb-2 uppercase">
+              Công ty TNHH MTV Giải pháp thanh toán trực tuyến Sóc Trăng
+            </h2>
+            <div className="text-sm text-gray-600 space-y-2 mb-6 w-full text-left bg-gray-50 p-4 rounded-2xl border border-gray-100">
+              <p>📍 <strong>Địa chỉ:</strong> 470B đường 30/4, Phường Phú Lợi, Tp Cần Thơ</p>
+              <p>📄 <strong>MST:</strong> 2200807482</p>
+              <p>📞 <strong>Hotline:</strong> 0939 149 966</p>
+            </div>
+            <p className="text-gray-500 text-sm italic border-t pt-4 w-full">
+              "Mang yêu thương vào từng ngôi nhà của bạn. Siêu Nội Trợ cam kết cung cấp dịch vụ tận tâm, chuyên nghiệp, tạo ra giá trị bền vững cho cộng đồng và góp phần cải thiện chất lượng cuộc sống."
+            </p>
           </div>
         </div>
       )}

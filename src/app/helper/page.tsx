@@ -9,6 +9,8 @@ import {
   UserIcon,
   MapPinIcon,
   CheckCircleIcon,
+  PhoneIcon,
+  CalendarDaysIcon,
 } from "@heroicons/react/24/solid";
 import { useRouter } from "next/navigation";
 
@@ -48,6 +50,52 @@ export default function HelperApp() {
   const [showChat, setShowChat] = useState(false);
   const [chatMessages, setChatMessages] = useState<any[]>([]);
   const [chatInput, setChatInput] = useState("");
+
+  // Schedule
+  const [scheduleDate, setScheduleDate] = useState(new Date().toISOString().split("T")[0]);
+  const [busySlots, setBusySlots] = useState<{ [day: number]: string[] }>({});
+  const timeSlots = ['7h-9h', '9h-11h', '11h-13h', '13h-15h', '15h-17h', '17h-19h', '19h-21h'];
+  const daysInMonth = Array.from({ length: 31 }, (_, i) => i + 1);
+  const [autoAccept, setAutoAccept] = useState(false);
+  
+  const getBookingForCell = (day: number, slot: string) => {
+    return bookings.find(b => {
+      if (!b.date || !b.date.includes('2026') && !b.date.includes('2025')) return false; 
+      // Basic check: in a real app we'd parse b.scheduled_time accurately
+      let bDate = new Date();
+      if (b.date.includes('/')) {
+        const parts = b.date.split(' - ')[0].split('/');
+        if (parts.length >= 3) {
+          bDate = new Date(`${parts[2]}-${parts[1]}-${parts[0]}T12:00:00Z`);
+        }
+      }
+      
+      if (bDate.getDate() !== day) return false;
+      
+      let bSlot = '';
+      if (b.date.includes('Sáng') || b.date.includes('09:00') || b.date.includes('10:00')) bSlot = '9h-11h';
+      else if (b.date.includes('Chiều') || b.date.includes('14:00') || b.date.includes('15:00')) bSlot = '13h-15h';
+      else if (b.date.includes('Tối') || b.date.includes('19:00') || b.date.includes('20:00')) bSlot = '19h-21h';
+      else {
+        // approximate parsing if it has hour like 14:30
+        const timeMatch = b.date.match(/(\d{1,2}):(\d{2})/);
+        if (timeMatch) {
+          const hour = parseInt(timeMatch[1], 10);
+          if (hour >= 7 && hour < 9) bSlot = '7h-9h';
+          else if (hour >= 9 && hour < 11) bSlot = '9h-11h';
+          else if (hour >= 11 && hour < 13) bSlot = '11h-13h';
+          else if (hour >= 13 && hour < 15) bSlot = '13h-15h';
+          else if (hour >= 15 && hour < 17) bSlot = '15h-17h';
+          else if (hour >= 17 && hour < 19) bSlot = '17h-19h';
+          else if (hour >= 19 && hour <= 21) bSlot = '19h-21h';
+        } else {
+           bSlot = '9h-11h'; // default mock
+        }
+      }
+      
+      return bSlot === slot && !['CANCELED', 'COMPLETED', 'PAID'].includes(b.status);
+    });
+  };
 
   // Auth
   const [currentUser, setCurrentUser] = useState<any>(null);
@@ -138,27 +186,49 @@ export default function HelperApp() {
       const customToken = localStorage.getItem("supabase_custom_token");
       if (customToken) {
         await setSupabaseToken(customToken);
-        const {
-          data: { user },
-        } = await supabase.auth.getUser();
-        if (user) {
-          const { data: helperData } = await supabase
-            .from("helpers")
-            .select("id, name")
-            .eq("id", user.id)
-            .single();
-          if (helperData) {
-            setCurrentUser(user);
-            fetchInitialData();
-            return;
-          } else {
-            router.push('/login?role=helper');
-            return;
+        try {
+          // Decode JWT payload to get user ID
+          const base64Url = customToken.split('.')[1];
+          const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+          const jsonPayload = decodeURIComponent(atob(base64).split('').map(function(c) {
+              return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+          }).join(''));
+          const payload = JSON.parse(jsonPayload);
+          const userId = payload.sub;
+
+          if (userId) {
+            const { data: helperData } = await supabase
+              .from("helpers")
+              .select("id, name")
+              .eq("id", userId)
+              .single();
+            if (helperData) {
+              setCurrentUser({ id: userId, name: helperData.name, phone: payload.phone });
+              setIsSelectingHelper(false);
+              fetchInitialData();
+              
+              const scheduleRes = await fetch('/api/helpers/schedule?helperId=' + userId);
+              if (scheduleRes.ok) {
+                const data = await scheduleRes.json();
+                if (data.schedule) {
+                  const loadedBusySlots: any = {};
+                  Object.keys(data.schedule).forEach(dateStr => {
+                    const day = parseInt(dateStr.split('-')[2], 10);
+                    loadedBusySlots[day] = data.schedule[dateStr];
+                  });
+                  setBusySlots(loadedBusySlots);
+                }
+              }
+              
+              return;
+            }
           }
+        } catch (err) {
+          console.error("Auth error:", err);
         }
       }
-
-      router.push('/login?role=helper');
+      
+      router.push('/helper/login');
     };
 
     initAuth();
@@ -220,16 +290,16 @@ export default function HelperApp() {
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 bg-white rounded-full flex items-center justify-center overflow-hidden border-2 border-white/40 shadow-sm shrink-0">
                 <img
-                  src="/snt-logo.jpg"
+                  src="/snt-logo.png"
                   alt="Logo"
                   className="w-full h-full object-cover scale-[1.02]"
                 />
               </div>
               <div>
-                <p className="text-green-200 text-sm font-medium">
+                <p className="text-white text-xl uppercase font-black tracking-wide">
                   Đối tác Siêu Nội Trợ
                 </p>
-                <h1 className="text-2xl font-black">Xin chào, Hoa! 👋</h1>
+                <h1 className="text-lg font-bold text-green-100">Xin chào, {currentUser?.name?.split(' ').pop() || 'Hoa'}! 👋</h1>
               </div>
             </div>
             <div className="w-12 h-12 bg-white rounded-full flex items-center justify-center text-2xl shadow-inner border-2 border-green-400">
@@ -359,10 +429,18 @@ export default function HelperApp() {
                         {job.packageName}
                       </h3>
 
-                      <div className="flex items-center gap-2 text-gray-500 text-sm mb-1">
+                      <div className="flex items-center justify-between gap-2 text-gray-500 text-sm mb-1">
                         <span className="font-bold text-gray-700">
-                          Khách hàng
+                          Khách hàng: {job.user?.name || 'Chưa cập nhật'}
                         </span>
+                        {(job.status === "SCHEDULED" || job.status === "IN_PROGRESS") && (
+                          <button
+                            onClick={() => router.push('/call/' + job.id)}
+                            className="bg-blue-100 hover:bg-blue-200 text-blue-700 p-2 rounded-full transition shadow-sm border border-blue-200"
+                          >
+                            <PhoneIcon className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
 
                       <div className="flex items-start gap-2 text-gray-500 text-xs mb-5 bg-gray-50 p-2 rounded-xl">
@@ -450,6 +528,116 @@ export default function HelperApp() {
             </div>
           )}
 
+          {activeTab === "SCHEDULE" && (
+            <div className="animate-in fade-in zoom-in-95 duration-300">
+              <h2 className="font-extrabold text-gray-800 mb-4 text-lg">
+                Lịch Công Việc
+              </h2>
+              
+              <div className="flex flex-wrap gap-3 mb-4 text-[10px] font-bold">
+                <div className="flex items-center gap-1"><span className="w-4 h-4 bg-green-200 rounded border border-green-300"></span> R: Rảnh (Mặc định)</div>
+                <div className="flex items-center gap-1"><span className="w-4 h-4 bg-red-400 rounded border border-red-500"></span> B: Bận</div>
+                <div className="flex items-center gap-1"><span className="w-4 h-4 bg-orange-300 rounded border border-orange-400"></span> N: Nhận việc</div>
+              </div>
+
+              <div className="bg-white rounded-3xl p-4 shadow-sm border border-gray-100 overflow-hidden relative">
+                <div className="overflow-x-auto hide-scrollbar pb-2">
+                  <table className="w-full text-center border-collapse min-w-[1000px]">
+                    <thead>
+                      <tr>
+                        <th className="p-2 border-b-2 border-r-2 border-gray-200 text-left sticky left-0 bg-gray-50 z-20 w-24 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)]">Giờ \\ Ngày</th>
+                        {daysInMonth.map(day => (
+                          <th key={day} className="p-2 border-b-2 border-r border-gray-100 min-w-[36px] bg-gray-50 text-gray-700 text-sm">{day}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {timeSlots.map(slot => (
+                        <tr key={slot}>
+                          <td className="p-2 border-b border-r-2 border-gray-200 text-left sticky left-0 bg-white z-10 text-[11px] font-bold whitespace-nowrap shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)] text-gray-600">
+                            {slot}
+                          </td>
+                          {daysInMonth.map(day => {
+                            const booking = getBookingForCell(day, slot);
+                            const isBusy = busySlots[day]?.includes(slot);
+                            
+                            let cellBg = "bg-green-200 hover:bg-green-300";
+                            let cellText = "R";
+                            
+                            if (booking) {
+                              cellBg = "bg-orange-300";
+                              cellText = "N";
+                            } else if (isBusy) {
+                              cellBg = "bg-red-400 hover:bg-red-500";
+                              cellText = "B";
+                            }
+                            
+                            return (
+                              <td key={day} className="p-0.5 border-b border-r border-gray-100">
+                                <button
+                                  onClick={async () => {
+                                    if (booking) return; // Cannot toggle if booked
+                                    
+                                    const currentBusy = busySlots[day] || [];
+                                    const newBusy = isBusy ? currentBusy.filter(s => s !== slot) : [...currentBusy, slot];
+                                    
+                                    const newBusySlots = { ...busySlots, [day]: newBusy };
+                                    setBusySlots(newBusySlots);
+                                    
+                                    if (currentUser) {
+                                      const d = new Date();
+                                      const yyyy = d.getFullYear();
+                                      const mm = String(d.getMonth() + 1).padStart(2, '0');
+                                      const dd = String(day).padStart(2, '0');
+                                      const dateStr = `${yyyy}-${mm}-${dd}`;
+                                      
+                                      fetch('/api/helpers/schedule', {
+                                        method: 'POST',
+                                        body: JSON.stringify({ helperId: currentUser.id, date: dateStr, shifts: newBusy })
+                                      });
+                                    }
+                                  }}
+                                  className={`w-full h-8 flex items-center justify-center font-bold text-xs rounded-sm transition cursor-pointer ${cellBg} ${booking ? 'cursor-not-allowed opacity-90' : ''}`}
+                                >
+                                  {cellText}
+                                </button>
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="text-[10px] text-gray-400 mt-4 text-center italic">* Chạm vào ô R/B để chuyển trạng thái Bận / Rảnh. Ô có việc (N) không thể đổi.</p>
+                
+                {/* Embedded History */}
+                <div className="mt-8 border-t border-gray-100 pt-6">
+                  <h3 className="font-extrabold text-gray-800 mb-3 text-sm tracking-tight flex items-center gap-2">
+                    <ClockIcon className="w-5 h-5 text-green-600" /> Công việc sắp tới & Lịch sử
+                  </h3>
+                  <div className="flex flex-col gap-3">
+                    {bookings.length === 0 ? (
+                      <div className="text-center text-gray-400 py-4 text-xs">Chưa có công việc nào</div>
+                    ) : (
+                      bookings.map(job => (
+                        <div key={job.id} className="bg-gray-50 rounded-2xl p-3 border border-gray-100 flex justify-between items-center">
+                          <div>
+                            <h4 className="font-bold text-sm text-gray-800">{job.categoryName}</h4>
+                            <p className="text-[11px] text-gray-500">{job.date}</p>
+                          </div>
+                          <span className={`text-[9px] font-black px-2 py-1 rounded uppercase ${job.status === "SCHEDULED" || job.status === "NEW" ? "bg-amber-100 text-amber-700" : job.status === "CANCELED" ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700"}`}>
+                            {job.status === "SCHEDULED" ? "Chờ đến" : job.status === "NEW" ? "Mới" : job.status === "CANCELED" ? "Đã hủy" : "Hoàn thành"}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* PROFILE TAB */}
           {activeTab === "PROFILE" && (
             <div className="animate-in fade-in zoom-in-95 duration-300">
@@ -478,6 +666,19 @@ export default function HelperApp() {
                       Đơn hoàn thành
                     </p>
                   </div>
+                </div>
+
+                <div className="mt-6 flex items-center justify-between bg-gray-50 p-4 rounded-2xl border border-gray-100">
+                  <div>
+                    <p className="font-bold text-gray-800 text-left">Tự động nhận việc</p>
+                    <p className="text-xs text-gray-500 text-left mt-1">Hệ thống sẽ tự chốt ca nếu khách đặt trùng giờ rảnh</p>
+                  </div>
+                  <button 
+                    onClick={() => setAutoAccept(!autoAccept)}
+                    className={`w-12 h-6 rounded-full relative transition ${autoAccept ? 'bg-green-500' : 'bg-gray-300'}`}
+                  >
+                    <div className={`w-5 h-5 bg-white rounded-full absolute top-0.5 transition ${autoAccept ? 'left-6' : 'left-0.5'}`}></div>
+                  </button>
                 </div>
               </div>
             </div>
@@ -526,6 +727,12 @@ export default function HelperApp() {
               className={`h-[48px] ${activeTab === "NOTIFICATIONS" ? "w-[64px] bg-gradient-to-r from-green-400 to-emerald-400 text-white shadow-md" : "w-12 text-gray-400 hover:text-green-600"} rounded-full flex items-center justify-center transition-all duration-300`}
             >
               <BellIcon className="w-6 h-6" />
+            </button>
+            <button
+              onClick={() => setActiveTab("SCHEDULE")}
+              className={`h-[48px] ${activeTab === "SCHEDULE" ? "w-[64px] bg-gradient-to-r from-green-400 to-emerald-400 text-white shadow-md" : "w-12 text-gray-400 hover:text-green-600"} rounded-full flex items-center justify-center transition-all duration-300`}
+            >
+              <CalendarDaysIcon className="w-6 h-6" />
             </button>
             <button
               onClick={() => setActiveTab("PROFILE")}
