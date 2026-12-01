@@ -46,6 +46,12 @@ import { StarIcon as SolidStarIcon } from '@heroicons/react/24/solid';
 
 export { formatVietnameseDateTime } from '@/lib/domain';
 
+const getCategoryImage = (id: string) => {
+  if (id === 'COOKING_DINING') return '/images/service-kitchen.jpg';
+  if (id === 'FAMILY_CARE') return '/images/service-bedroom-care.jpg';
+  return '/images/hero-clean-home.jpg';
+};
+
 const getCategoryIcon = (id: string) => {
   if (id === 'COOKING_DINING') return <BriefcaseIcon className="w-7 h-7 text-green-600" />;
   if (id === 'FAMILY_CARE') return <HeartIcon className="w-7 h-7 text-green-600" />;
@@ -522,11 +528,31 @@ export default function CustomerApp() {
 
             {activeTab === 'HOME' && (
               <div className="space-y-5">
+                {/* Clean-Home Hero Showcase */}
+                <div className="relative h-40 rounded-3xl overflow-hidden shadow-lg border border-white/40 group">
+                  <img
+                    src="/images/hero-clean-home.jpg"
+                    alt="Không gian sống gọn gàng sạch sẽ chuẩn 5 sao"
+                    className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-emerald-950/85 via-emerald-900/35 to-transparent flex flex-col justify-end p-4 text-white">
+                    <span className="text-[10px] font-black uppercase tracking-widest bg-emerald-500/80 backdrop-blur-sm px-2.5 py-0.5 rounded-full w-max mb-1.5">
+                      Chuẩn Ngăn Nắp 5 Sao
+                    </span>
+                    <h2 className="font-black text-base leading-snug">
+                      Tổ ấm tinh tươm, an tâm từng phút giây
+                    </h2>
+                    <p className="text-[11px] text-emerald-100 mt-0.5">
+                      Đối tác xác minh CCCD • Bảo hiểm SNT Care 20 triệu
+                    </p>
+                  </div>
+                </div>
+
                 <div>
-                  <h2 className="font-extrabold text-white mb-2.5 text-sm uppercase tracking-wider opacity-95">
+                  <h2 className="font-extrabold text-gray-800 mb-2.5 text-sm uppercase tracking-wider">
                     Chọn dịch vụ chuẩn 5 sao
                   </h2>
-                  <div className="flex flex-col gap-2.5">
+                  <div className="flex flex-col gap-3">
                     {SERVICE_CATEGORIES.map((cat) => (
                       <button
                         key={cat.id}
@@ -537,17 +563,43 @@ export default function CustomerApp() {
                           setSelectedPackage(firstPkg);
                           setStep(2);
                         }}
-                        className="flex items-center gap-4 p-3.5 bg-white/90 backdrop-blur-lg rounded-2xl shadow-sm border border-white hover:border-green-400 transition-all text-left group"
+                        className="flex items-center gap-3.5 p-3 bg-white/95 backdrop-blur-lg rounded-2xl shadow-sm border border-white hover:border-green-400 hover:shadow-md transition-all text-left group"
                       >
-                        <div className="bg-gradient-to-br from-green-50 to-emerald-100 p-2.5 rounded-xl shrink-0">
-                          {getCategoryIcon(cat.id)}
+                        <div className="relative w-16 h-16 rounded-2xl overflow-hidden shrink-0 shadow-sm border border-green-100">
+                          <img
+                            src={getCategoryImage(cat.id)}
+                            alt={cat.name}
+                            className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                          />
+                          <div className="absolute bottom-1 right-1 bg-white/90 rounded-lg p-1 shadow">
+                            {getCategoryIcon(cat.id)}
+                          </div>
                         </div>
                         <div className="flex-1 min-w-0">
                           <h3 className="font-bold text-gray-800 text-base group-hover:text-green-700">{cat.name}</h3>
                           <p className="text-[11px] text-gray-500 mt-0.5 whitespace-pre-line line-clamp-2">{cat.desc}</p>
                         </div>
-                        <ChevronLeftIcon className="w-5 h-5 text-gray-300 rotate-180 shrink-0" />
+                        <ChevronLeftIcon className="w-5 h-5 text-gray-300 rotate-180 shrink-0 group-hover:text-green-600 transition" />
                       </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Clean Home Quality Standards Gallery */}
+                <div>
+                  <h3 className="font-extrabold text-gray-800 mb-2 text-sm">Tiêu chuẩn Ngôi nhà Ngăn nắp</h3>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { img: '/images/hero-clean-home.jpg', label: 'Phòng khách' },
+                      { img: '/images/service-kitchen.jpg', label: 'Gian bếp sạch' },
+                      { img: '/images/service-bedroom-care.jpg', label: 'Phòng ngủ gọn' },
+                    ].map((card) => (
+                      <div key={card.label} className="relative h-24 rounded-2xl overflow-hidden shadow-sm border border-white">
+                        <img src={card.img} alt={card.label} className="w-full h-full object-cover" />
+                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent p-1.5">
+                          <p className="text-[10px] font-bold text-white text-center">{card.label}</p>
+                        </div>
+                      </div>
                     ))}
                   </div>
                 </div>

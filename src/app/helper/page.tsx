@@ -389,6 +389,26 @@ export default function HelperApp() {
         <main className="flex-1 overflow-y-auto p-4 pb-24 space-y-4">
           {activeTab === 'HOME' && (
             <div className="space-y-4">
+              <div
+                onClick={() => setActiveTab('ACADEMY')}
+                className="relative h-28 rounded-3xl overflow-hidden shadow-sm border border-green-100 cursor-pointer group"
+              >
+                <img
+                  src="/images/service-kitchen.jpg"
+                  alt="Tiêu chuẩn gian bếp sạch"
+                  className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                />
+                <div className="absolute inset-0 bg-gradient-to-r from-emerald-950/85 via-emerald-900/50 to-transparent flex flex-col justify-center p-4 text-white">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-green-200">
+                    Tiêu chuẩn SNT Academy
+                  </span>
+                  <p className="font-black text-sm mt-0.5">Ngăn nắp – Sạch sẽ – An toàn tuyệt đối</p>
+                  <p className="text-[11px] text-green-100 mt-0.5">
+                    {helperProfile?.training_passed ? '✓ Đã đạt chứng nhận chuẩn 5 sao' : 'Chạm để học SOP & nhận thưởng →'}
+                  </p>
+                </div>
+              </div>
+
               <div className="flex gap-2">
                 <button
                   onClick={handleSyncGps}

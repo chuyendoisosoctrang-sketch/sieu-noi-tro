@@ -54,12 +54,20 @@ export default function HelperLoginScreen() {
   return (
     <div className="flex justify-center items-center min-h-screen bg-gray-900 p-2 sm:p-4 font-sans text-gray-800">
       <div className="w-full max-w-md h-[90vh] max-h-[850px] bg-gray-50 rounded-[2.5rem] shadow-2xl relative overflow-hidden border-[6px] border-gray-800 ring-4 ring-gray-900/50 flex flex-col">
-        <div className="bg-gradient-to-r from-green-600 to-green-800 pt-10 pb-10 px-6 text-white text-center rounded-b-3xl shadow-md shrink-0">
-          <div className="w-20 h-20 mx-auto bg-white rounded-full flex items-center justify-center overflow-hidden border-4 border-white/40 shadow-lg mb-3">
-            <img src="/snt-logo.png" alt="Siêu Nội Trợ Logo" className="w-full h-full object-cover scale-[1.02]" />
+        <div className="relative pt-10 pb-9 px-6 text-white text-center rounded-b-3xl shadow-md shrink-0 overflow-hidden">
+          <img
+            src="/images/service-bedroom-care.jpg"
+            alt="Phòng ngủ ngăn nắp chuẩn 5 sao"
+            className="absolute inset-0 w-full h-full object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-emerald-900/80 via-green-800/80 to-emerald-950/90" />
+          <div className="relative z-10">
+            <div className="w-20 h-20 mx-auto bg-white rounded-full flex items-center justify-center overflow-hidden border-4 border-white/50 shadow-lg mb-3">
+              <img src="/snt-logo.png" alt="Siêu Nội Trợ Logo" className="w-full h-full object-cover scale-[1.02]" />
+            </div>
+            <h2 className="text-xl font-black text-white uppercase tracking-wider mb-1">Đối Tác Siêu Nội Trợ</h2>
+            <p className="text-green-100/95 text-xs italic">Cộng tác viên chuẩn 5 sao – Thu nhập minh bạch</p>
           </div>
-          <h2 className="text-xl font-black text-white uppercase tracking-wider mb-1">Đối Tác Siêu Nội Trợ</h2>
-          <p className="text-green-100/90 text-xs italic">Ứng dụng Cộng tác viên chuẩn 5 sao</p>
         </div>
 
         <div className="flex-1 flex flex-col px-6 pt-8 pb-8 overflow-y-auto">

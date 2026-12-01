@@ -29,22 +29,37 @@ export default function AdminLogin() {
       
       localStorage.setItem('admin_token', data.token);
       router.push('/admin');
-    } catch (err: any) {
-      setError(err.message || 'Mật khẩu quản trị không chính xác.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Mật khẩu quản trị không chính xác.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-gray-900 flex items-center justify-center p-4 font-sans">
-      <div className="max-w-md w-full bg-white rounded-3xl shadow-2xl p-8">
-        <div className="text-center mb-8">
-          <div className="w-16 h-16 bg-white rounded-full flex items-center justify-center mx-auto mb-4 overflow-hidden border-2 border-green-100 shadow-md">
+    <div className="min-h-screen relative flex items-center justify-center p-4 font-sans overflow-hidden">
+      <img
+        src="/images/hero-clean-home.jpg"
+        alt="Không gian sống sạch sẽ"
+        className="absolute inset-0 w-full h-full object-cover scale-105"
+      />
+      <div className="absolute inset-0 bg-emerald-950/65 backdrop-blur-sm" />
+      <div className="relative z-10 max-w-md w-full bg-white/95 backdrop-blur-xl rounded-3xl shadow-2xl overflow-hidden border border-white/60">
+        <div className="relative h-28 overflow-hidden">
+          <img
+            src="/images/service-bedroom-care.jpg"
+            alt="Phòng ngủ tinh tươm"
+            className="w-full h-full object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-emerald-950/80 to-transparent" />
+        </div>
+        <div className="p-8 -mt-12 relative">
+        <div className="text-center mb-6">
+          <div className="w-20 h-20 bg-white rounded-full flex items-center justify-center mx-auto mb-3 overflow-hidden border-4 border-white shadow-lg">
             <img src="/snt-logo.png" alt="Logo" className="w-full h-full object-cover" />
           </div>
           <h1 className="text-2xl font-bold text-gray-900">Quản Trị Viên</h1>
-          <p className="text-gray-500 mt-2 text-sm">Hệ thống Siêu Nội Trợ</p>
+          <p className="text-gray-500 mt-1 text-sm">Trung tâm Điều hành Siêu Nội Trợ</p>
         </div>
 
         {error && (
@@ -69,11 +84,12 @@ export default function AdminLogin() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3.5 bg-gray-900 text-white rounded-xl font-bold text-lg hover:bg-gray-800 transition shadow-lg shadow-gray-900/20 disabled:opacity-50"
+            className="w-full py-3.5 bg-gradient-to-r from-green-600 to-emerald-700 text-white rounded-xl font-bold text-lg hover:from-green-700 hover:to-emerald-800 transition shadow-lg shadow-green-600/25 disabled:opacity-50"
           >
             {loading ? 'Đang xác thực...' : 'Truy cập'}
           </button>
         </form>
+        </div>
       </div>
     </div>
   );
