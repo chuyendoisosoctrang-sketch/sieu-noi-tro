@@ -1,16 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import crypto from 'crypto';
-import fs from 'fs';
-import path from 'path';
 import { z } from 'zod';
-
-const ACCOUNTS_FILE = path.join(process.cwd(), 'helper_accounts.json');
+import { getSupabaseAdmin, normalizePhoneVN } from '@/lib/server-auth';
 
 const registerSchema = z.object({
-  phone: z.string().min(9, 'Số điện thoại không hợp lệ'),
-  password: z.string().min(6, 'Mật khẩu phải có ít nhất 6 ký tự'),
   name: z.string().min(2, 'Tên phải có ít nhất 2 ký tự'),
-  idNumber: z.string().optional(),
+  phone: z.string().min(9, 'Số điện thoại không hợp lệ'),
+  idNumber: z.string().min(9, 'Số CCCD/CMND phải có ít nhất 9 ký tự').max(20),
+  skills: z.array(z.string()).min(1, 'Vui lòng chọn ít nhất 1 chuyên môn'),
+  idFrontBase64: z.string().min(1, 'Thiếu ảnh mặt trước'),
+  idBackBase64: z.string().min(1, 'Thiếu ảnh mặt sau'),
 });
 
 export async function POST(req: NextRequest) {
@@ -20,68 +18,85 @@ export async function POST(req: NextRequest) {
 
     if (!parseResult.success) {
       return NextResponse.json(
-        { error: 'Dữ liệu không hợp lệ', details: parseResult.error.issues },
+        { error: parseResult.error.issues[0]?.message || 'Dữ liệu không hợp lệ', details: parseResult.error.issues },
         { status: 400 }
       );
     }
 
-    const { phone, password, name, idNumber } = parseResult.data;
+    const { name, phone, idNumber, skills, idFrontBase64, idBackBase64 } = parseResult.data;
+    const normalizedPhone = normalizePhoneVN(phone);
+    const supabaseAdmin = getSupabaseAdmin();
 
-    const formattedPhone = phone.startsWith('0') 
-        ? '+84' + phone.slice(1) 
-        : phone.startsWith('+') ? phone : '+84' + phone;
-
-    // Load existing accounts
-    let accounts: any = {};
-    if (fs.existsSync(ACCOUNTS_FILE)) {
-      accounts = JSON.parse(fs.readFileSync(ACCOUNTS_FILE, 'utf-8'));
+    try {
+      await supabaseAdmin.storage.createBucket('verifications', { public: false });
+    } catch {
+      // Bucket already exists
     }
 
-    if (accounts[formattedPhone]) {
-      return NextResponse.json({ error: 'Số điện thoại này đã được đăng ký' }, { status: 400 });
-    }
+    const timestamp = Date.now();
+    const sanitizedPhone = normalizedPhone.replace(/[^0-9]/g, '');
 
-    const hash = crypto.createHash('md5').update(formattedPhone).digest('hex');
-    const uid = `${hash.substring(0,8)}-${hash.substring(8,12)}-4${hash.substring(13,16)}-8${hash.substring(17,20)}-${hash.substring(20,32)}`;
+    const frontBase64Payload = idFrontBase64.includes(',') ? idFrontBase64.split(',')[1] : idFrontBase64;
+    const backBase64Payload = idBackBase64.includes(',') ? idBackBase64.split(',')[1] : idBackBase64;
 
-    // Save to local json
-    accounts[formattedPhone] = {
-      uid,
-      password,
-      idNumber,
-      // In real app, this should be hashed
-      name,
-      isApproved: true, // Auto approve for demo purposes
-      createdAt: new Date().toISOString()
-    };
-    fs.writeFileSync(ACCOUNTS_FILE, JSON.stringify(accounts, null, 2));
+    const frontBuffer = Buffer.from(frontBase64Payload, 'base64');
+    const { data: frontData, error: frontError } = await supabaseAdmin.storage
+      .from('verifications')
+      .upload(`id_${sanitizedPhone}_${timestamp}_front.png`, frontBuffer, {
+        contentType: 'image/png',
+        upsert: true,
+      });
 
-    // Create in Supabase helpers table using service role
-    const supabaseSecret = process.env.SUPABASE_JWT_SECRET;
-    if (supabaseSecret) {
-      const jwt = require('jsonwebtoken');
-      const serviceRoleToken = jwt.sign({ role: 'service_role' }, supabaseSecret, { expiresIn: '1m' });
-      const { createClient } = require('@supabase/supabase-js');
-      const supabaseAdmin = createClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-        { global: { headers: { Authorization: `Bearer ${serviceRoleToken}` } } }
-      );
-      
-      const { data: existingHelper } = await supabaseAdmin.from('helpers').select('id').eq('id', uid).single();
-      if (!existingHelper) {
-        await supabaseAdmin.from('helpers').insert({
-          id: uid,
-          name: name,
-          avatar_url: '👩',
-          is_online: true
-        });
-      }
+    if (frontError) throw new Error('Lỗi upload ảnh mặt trước: ' + frontError.message);
+
+    const backBuffer = Buffer.from(backBase64Payload, 'base64');
+    const { data: backData, error: backError } = await supabaseAdmin.storage
+      .from('verifications')
+      .upload(`id_${sanitizedPhone}_${timestamp}_back.png`, backBuffer, {
+        contentType: 'image/png',
+        upsert: true,
+      });
+
+    if (backError) throw new Error('Lỗi upload ảnh mặt sau: ' + backError.message);
+
+    const idFrontUrl = frontData?.path || `id_${sanitizedPhone}_${timestamp}_front.png`;
+    const idBackUrl = backData?.path || `id_${sanitizedPhone}_${timestamp}_back.png`;
+
+    const { data: existingVerification } = await supabaseAdmin
+      .from('helper_verifications')
+      .select('id')
+      .eq('phone', normalizedPhone)
+      .maybeSingle();
+
+    if (existingVerification) {
+      await supabaseAdmin
+        .from('helper_verifications')
+        .update({
+          name,
+          id_number: idNumber.trim(),
+          skills,
+          id_front_url: idFrontUrl,
+          id_back_url: idBackUrl,
+          status: 'PENDING',
+          reject_reason: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', existingVerification.id);
+    } else {
+      await supabaseAdmin.from('helper_verifications').insert({
+        name,
+        phone: normalizedPhone,
+        id_number: idNumber.trim(),
+        skills,
+        id_front_url: idFrontUrl,
+        id_back_url: idBackUrl,
+        status: 'PENDING',
+      });
     }
 
     return NextResponse.json({ success: true });
   } catch (error: any) {
-    console.error('Register error:', error);
-    return NextResponse.json({ error: 'Lỗi máy chủ nội bộ' }, { status: 500 });
+    console.error('Register/Update error:', error);
+    return NextResponse.json({ error: error.message || 'Lỗi máy chủ nội bộ' }, { status: 500 });
   }
 }

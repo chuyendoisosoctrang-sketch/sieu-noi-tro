@@ -43,3 +43,19 @@ next-env.d.ts
 /src/generated/prisma
 
 .vercel
+
+_recovery/
+create_table.js
+seed_helper.js
+migrate.mjs
+test-admin-api.js
+helper_schedules.json
+all_page.json
+longest_transcript.json
+android/.gradle/
+android/app/build/
+android/capacitor-cordova-android-plugins/build/
+helper-app/node_modules/
+helper-app/android/.gradle/
+helper-app/android/app/build/
+helper-app/android/capacitor-cordova-android-plugins/build/

@@ -6,132 +6,322 @@ datasource db {
   provider = "postgresql"
 }
 
-enum Role {
-  CLIENT
-  HELPER
-  ADMIN
+model bookings {
+  id                  String                @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  booking_code        String?               @unique
+  user_id             String?               @db.Uuid
+  helper_id           String?               @db.Uuid
+  category_id         String?
+  category_name       String
+  sub_services        Json?                 @default("[]")
+  package_id          String?
+  package_name        String
+  package_price       Int
+  address             String?
+  latitude            Float?
+  longitude           Float?
+  date                String?
+  start_time          BigInt?
+  end_time            BigInt?
+  duration            String
+  status              String?               @default("NEW")
+  scheduled_time      DateTime?             @db.Timestamptz(6)
+  actual_minutes      Int?
+  calculated_hours    Float?
+  discount_amount     Int?                  @default(0)
+  promo_code          String?
+  final_price         Int?
+  commission_rate     Float?                @default(0.2)
+  commission_amount   Int?                  @default(0)
+  helper_payout       Int?                  @default(0)
+  payment_method      String?               @default("VIETQR")
+  payment_status      String?               @default("UNPAID")
+  cancel_reason       String?
+  canceled_by         String?
+  checkin_lat         Float?
+  checkin_lng         Float?
+  before_photos       Json?                 @default("[]")
+  after_photos        Json?                 @default("[]")
+  rating_score        Int?
+  rating_comment      String?
+  created_at          DateTime?             @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime?             @default(now()) @db.Timestamptz(6)
+  helpers             helpers?              @relation(fields: [helper_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users               users?                @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  messages            messages[]
+  wallet_transactions wallet_transactions[]
+  insurance_claims    insurance_claims[]
 }
 
-enum VerificationStatus {
-  PENDING
-  VERIFIED
-  REJECTED
+model helper_stats {
+  id             String    @id @db.Uuid
+  today_earnings Int?      @default(0)
+  total_earnings Int?      @default(0)
+  updated_at     DateTime? @default(now()) @db.Timestamptz(6)
+  helpers        helpers   @relation(fields: [id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }
 
-enum ServiceCategory {
-  COOKING_DINING
-  CLEANING_MAINTENANCE
-  FAMILY_CARE
+model helper_wallets {
+  helper_id            String    @id @db.Uuid
+  balance              Int       @default(0)
+  escrow_balance       Int       @default(0)
+  min_required_balance Int       @default(100000)
+  today_earnings       Int       @default(0)
+  month_earnings       Int       @default(0)
+  total_earnings       Int       @default(0)
+  updated_at           DateTime? @default(now()) @db.Timestamptz(6)
+  helpers              helpers   @relation(fields: [helper_id], references: [id], onDelete: Cascade)
 }
 
-enum PackageType {
-  HOURLY
-  HALF_DAY
-  FULL_DAY
+model wallet_transactions {
+  id             String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  helper_id      String    @db.Uuid
+  booking_id     String?   @db.Uuid
+  type           String
+  amount         Int
+  balance_after  Int
+  status         String    @default("COMPLETED")
+  reference_code String?
+  note           String?
+  bank_info      Json?
+  created_at     DateTime? @default(now()) @db.Timestamptz(6)
+  helpers        helpers   @relation(fields: [helper_id], references: [id], onDelete: Cascade)
+  bookings       bookings? @relation(fields: [booking_id], references: [id], onDelete: SetNull)
 }
 
-enum CareLocation {
-  HOME
-  HOSPITAL
+model helpers {
+  id                        String                     @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  name                      String
+  phone                     String?
+  rating                    Float?                     @default(5.0)
+  rating_count              Int?                       @default(0)
+  jobs_completed            Int?                       @default(0)
+  avatar_url                String?                    @default("👩")
+  is_online                 Boolean?                   @default(true)
+  auto_accept               Boolean?                   @default(true)
+  is_banned                 Boolean?                   @default(false)
+  is_priority               Boolean?                   @default(false)
+  skills                    Json?                      @default("[]")
+  service_radius_km         Float?                     @default(10.0)
+  current_lat               Float?
+  current_lng               Float?
+  location_updated_at       DateTime?                  @db.Timestamptz(6)
+  level                     String?                    @default("STANDARD")
+  reward_points             Int?                       @default(0)
+  training_passed           Boolean?                   @default(false)
+  insurance_active          Boolean?                   @default(true)
+  insurance_policy_no       String?
+  identity_card_front       String?
+  identity_card_back        String?
+  bank_name                 String?
+  bank_account_number       String?
+  bank_account_name         String?
+  created_at                DateTime?                  @default(now()) @db.Timestamptz(6)
+  bookings                  bookings[]
+  helper_stats              helper_stats?
+  helper_wallets            helper_wallets?
+  helper_schedules          helper_schedules[]
+  wallet_transactions       wallet_transactions[]
+  helper_training_progress  helper_training_progress[]
+  insurance_policies        insurance_policies?
+  insurance_claims          insurance_claims[]
+  notifications             notifications[]
+  reward_redemptions        reward_redemptions[]
 }
 
-enum BookingStatus {
-  PENDING
-  ACCEPTED
-  IN_PROGRESS
-  COMPLETED
-  CANCELLED
+model helper_schedules {
+  id          String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  helper_id   String    @db.Uuid
+  work_date   DateTime  @db.Date
+  busy_shifts Json      @default("[]")
+  updated_at  DateTime? @default(now()) @db.Timestamptz(6)
+  helpers     helpers   @relation(fields: [helper_id], references: [id], onDelete: Cascade)
+
+  @@unique([helper_id, work_date])
 }
 
-enum PaymentStatus {
-  UNPAID
-  HELD
-  PAID
-  REFUNDED
+model messages {
+  id         String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  booking_id String?   @db.Uuid
+  sender     String
+  sender_id  String?
+  text       String
+  time       String?
+  created_at DateTime? @default(now()) @db.Timestamptz(6)
+  bookings   bookings? @relation(fields: [booking_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }
 
-model User {
-  id           String   @id @default(uuid())
-  firebase_uid String   @unique
-  name         String
-  phone        String   @unique
-  email        String?  @unique
-  role         Role     @default(CLIENT)
-  rating       Decimal  @default(5.0) @db.Decimal(3, 2)
-  created_at   DateTime @default(now())
-
-  referral_code String? @unique
-  referred_by   String?
-
-  helper_profile HelperProfile?
-
-  client_bookings Booking[] @relation("ClientBookings")
-  helper_bookings Booking[] @relation("HelperBookings")
-
-  client_favorites FavoriteHelper[] @relation("ClientFavorites")
-  helper_favorites FavoriteHelper[] @relation("HelperFavorites")
-
-  reviews Review[]
+model notifications {
+  id          String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id     String?   @db.Uuid
+  helper_id   String?   @db.Uuid
+  target_role String?   @default("CLIENT")
+  title       String
+  message     String
+  type        String?   @default("INFO")
+  is_read     Boolean?  @default(false)
+  metadata    Json?
+  created_at  DateTime? @default(now()) @db.Timestamptz(6)
+  users       users?    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  helpers     helpers?  @relation(fields: [helper_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }
 
-model HelperProfile {
-  id                  String                                 @id @default(uuid())
-  user_id             String                                 @unique
-  user                User                                   @relation(fields: [user_id], references: [id])
-  verification_status VerificationStatus                     @default(PENDING)
-  services_offered    String[]
-  bio                 String?
-  current_location    Unsupported("geography(Point, 4326)")?
-  balance             Decimal                                @default(0.0) @db.Decimal(10, 2)
-  is_online           Boolean                                @default(false)
+model users {
+  id                 String               @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  firebase_uid       String?              @unique
+  name               String
+  phone              String
+  gender             String?              @default("")
+  avatar_url         String?
+  points             Int?                 @default(0)
+  charity_amount     Int?                 @default(0)
+  jobs_created       Int?                 @default(0)
+  referrals_count    Int?                 @default(0)
+  referred_by        String?
+  vouchers_used      Int?                 @default(0)
+  total_spent        Int?                 @default(0)
+  reputation_score   Int?                 @default(100)
+  is_banned          Boolean?             @default(false)
+  default_address    String?
+  default_lat        Float?
+  default_lng        Float?
+  created_at         DateTime?            @default(now()) @db.Timestamptz(6)
+  bookings           bookings[]
+  notifications      notifications[]
+  insurance_claims   insurance_claims[]
+  reward_redemptions reward_redemptions[]
 }
 
-model Booking {
-  id               String                                 @id @default(uuid())
-  client_id        String
-  client           User                                   @relation("ClientBookings", fields: [client_id], references: [id])
-  helper_id        String?
-  helper           User?                                  @relation("HelperBookings", fields: [helper_id], references: [id])
-  service_category ServiceCategory
-  sub_services     String[]
-  package_type     PackageType                            @default(HOURLY)
-  address          String
-  location         Unsupported("geography(Point, 4326)")?
-  scheduled_time   DateTime
-  duration         Int
-  status           BookingStatus                          @default(PENDING)
-  total_price      Decimal                                @db.Decimal(10, 2)
-  payment_status   PaymentStatus                          @default(UNPAID)
-
-  grocery_budget      Decimal? @db.Decimal(10, 2)
-  grocery_actual      Decimal? @db.Decimal(10, 2)
-  grocery_receipt_url String?
-  chat_channel_id     String?
-
-  care_location CareLocation?
-  hospital_name String?
-  room_number   String?
-
-  review Review?
+model service_pricing {
+  id              String    @id
+  category_id     String
+  category_name   String
+  package_id      String
+  package_name    String
+  duration_hours  Float
+  base_price      Int
+  commission_rate Float     @default(0.2)
+  is_active       Boolean?  @default(true)
+  updated_at      DateTime? @default(now()) @db.Timestamptz(6)
 }
 
-model Review {
-  id          String   @id @default(uuid())
-  booking_id  String   @unique
-  booking     Booking  @relation(fields: [booking_id], references: [id])
-  reviewer_id String
-  reviewer    User     @relation(fields: [reviewer_id], references: [id])
-  rating      Int
-  comment     String?
-  created_at  DateTime @default(now())
+model price_history {
+  id          String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  target_type String
+  old_price   Int
+  new_price   Int
+  reason      String?
+  changed_at  DateTime? @default(now()) @db.Timestamptz(6)
 }
 
-model FavoriteHelper {
-  client_id  String
-  client     User     @relation("ClientFavorites", fields: [client_id], references: [id])
-  helper_id  String
-  helper     User     @relation("HelperFavorites", fields: [helper_id], references: [id])
-  created_at DateTime @default(now())
+model promotions {
+  id               String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  campaign_name    String
+  content          String?
+  discount_code    String?   @unique
+  discount_amount  Int?      @default(50000)
+  min_order_amount Int?      @default(0)
+  target_audience  String?   @default("ALL")
+  is_active        Boolean?  @default(true)
+  expires_at       DateTime? @db.Timestamptz(6)
+  created_at       DateTime? @default(now()) @db.Timestamptz(6)
+}
 
-  @@id([client_id, helper_id])
+model training_modules {
+  id                       String                     @id
+  title                    String
+  category_name            String
+  description              String?
+  video_url                String?
+  sop_steps                Json                       @default("[]")
+  quiz_questions           Json                       @default("[]")
+  passing_score            Int                        @default(80)
+  reward_points            Int                        @default(50)
+  is_required              Boolean?                   @default(true)
+  sort_order               Int?                       @default(0)
+  created_at               DateTime?                  @default(now()) @db.Timestamptz(6)
+  helper_training_progress helper_training_progress[]
+}
+
+model helper_training_progress {
+  id               String           @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  helper_id        String           @db.Uuid
+  module_id        String
+  score            Int              @default(0)
+  passed           Boolean          @default(false)
+  completed_at     DateTime?        @default(now()) @db.Timestamptz(6)
+  helpers          helpers          @relation(fields: [helper_id], references: [id], onDelete: Cascade)
+  training_modules training_modules @relation(fields: [module_id], references: [id], onDelete: Cascade)
+
+  @@unique([helper_id, module_id])
+}
+
+model insurance_policies {
+  id                    String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  helper_id             String    @unique @db.Uuid
+  policy_number         String    @unique
+  provider_name         String    @default("Bảo hiểm Đối tác SNT Care")
+  coverage_accident_vnd Int       @default(50000000)
+  coverage_property_vnd Int       @default(20000000)
+  status                String    @default("ACTIVE")
+  valid_from            DateTime? @default(now()) @db.Timestamptz(6)
+  valid_until           DateTime? @db.Timestamptz(6)
+  created_at            DateTime? @default(now()) @db.Timestamptz(6)
+  helpers               helpers   @relation(fields: [helper_id], references: [id], onDelete: Cascade)
+}
+
+model insurance_claims {
+  id              String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  claim_code      String    @unique
+  booking_id      String?   @db.Uuid
+  helper_id       String?   @db.Uuid
+  user_id         String?   @db.Uuid
+  reporter_role   String
+  incident_type   String
+  description     String
+  claim_amount    Int       @default(0)
+  approved_amount Int?      @default(0)
+  evidence_urls   Json?     @default("[]")
+  status          String    @default("PENDING")
+  admin_note      String?
+  created_at      DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime? @default(now()) @db.Timestamptz(6)
+  bookings        bookings? @relation(fields: [booking_id], references: [id], onDelete: SetNull)
+  helpers         helpers?  @relation(fields: [helper_id], references: [id], onDelete: SetNull)
+  users           users?    @relation(fields: [user_id], references: [id], onDelete: SetNull)
+}
+
+model reward_catalog {
+  id                 String               @id
+  target_role        String
+  title              String
+  description        String?
+  points_cost        Int
+  voucher_value      Int?                 @default(0)
+  badge_emoji        String?              @default("🎁")
+  is_active          Boolean?             @default(true)
+  reward_redemptions reward_redemptions[]
+}
+
+model reward_redemptions {
+  id             String         @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  reward_id      String
+  target_role    String
+  user_id        String?        @db.Uuid
+  helper_id      String?        @db.Uuid
+  points_spent   Int
+  voucher_code   String?
+  status         String?        @default("ACTIVE")
+  created_at     DateTime?      @default(now()) @db.Timestamptz(6)
+  reward_catalog reward_catalog @relation(fields: [reward_id], references: [id])
+  users          users?         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  helpers        helpers?       @relation(fields: [helper_id], references: [id], onDelete: Cascade)
+}
+
+model spatial_ref_sys {
+  srid      Int     @id
+  auth_name String? @db.VarChar(256)
+  auth_srid Int?
+  srtext    String? @db.VarChar(2048)
+  proj4text String? @db.VarChar(2048)
 }
